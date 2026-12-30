@@ -423,6 +423,8 @@ dialog:not(#qDlg){margin-bottom:calc(8px + var(--kb,0px));max-height:calc(100dvh
    아티팩트의 저장소(db) 대신, 비밀번호로 암호화한 기록을 이 기기(IndexedDB)와 구글 시트(선택)에 저장합니다.
    화면 코드는 아티팩트와 같고, 이 블록만 다릅니다. */
 (()=>{"use strict";
+/* 테스트 단계: true면 저장 위치 선택과 비밀번호 없이 바로 열림(열쇠를 이 기기에 보관). false로 바꾸면 잠금 화면을 씀 */
+const TEST=true;
 const $=i=>document.getElementById(i),te=new TextEncoder(),td=new TextDecoder(),ITER=300000;
 const b64=u=>{let s="";u=new Uint8Array(u);for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(s)},ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),rnd=n=>crypto.getRandomValues(new Uint8Array(n));
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -517,7 +519,7 @@ function unlock(st){const f=st.face;scr(`<h1>가계부</h1><p class="sub">${f?"F
     localStorage.removeItem("gg-fail");await opened(raw,k.auth)});
   if(f){$("vFc").onclick=()=>faceIn(f);F.querySelector("#p1").blur();const hold=sessionStorage.getItem("gg-hold");sessionStorage.removeItem("gg-hold");if(!document.hidden&&!hold)faceIn(f,true)}
   $("vR").onclick=()=>modal("비밀번호를 잊었다면",URL_?"비밀번호 없이는 암호화된 기록을 열 수 없어요. 백업 파일이 있다면 Apps Script에서 resetAll을 실행하고 이 기기 연결을 지운 뒤, 새로 시작해 백업으로 복구할 수 있어요.":"비밀번호 없이는 암호화된 기록을 열 수 없어요. 백업 파일이 있다면 이 기기 기록을 지우고 새로 시작한 뒤 백업으로 복구할 수 있어요.","","이 기기 기록 지우기",()=>wipe())}
-async function opened(raw,auth){RAW=raw;DEK=await aes(raw);AUTH=auth;await load();enter();sync()}
+async function opened(raw,auth){if(TEST)await kvPut({raw:b64(raw),auth});RAW=raw;DEK=await aes(raw);AUTH=auth;await load();enter();sync()}
 async function load(){const a=await kvAll();BASE={};REV={};OPS={};SINCE=a.since||0;for(const k in a)if(k.startsWith("d:")){const p=k.slice(2),d=a[k];if(d.b)BASE[p]=await dec(p,d.b);if(d.r)REV[p]=d.r}if(a.ops)OPS=await dec("~ops",a.ops)}
 let ready;const opend=new Promise(r=>ready=r);
 function enter(){$("vault").hidden=true;F.innerHTML="";go=null;ready();emit();show();touch();navigator.storage?.persist?.().catch(()=>{})}
@@ -539,7 +541,7 @@ let fb=false;
 async function faceIn(f,auto){if(fb)return;fb=true;err("");try{const k=await prfGet(f.id,PRF),j=JSON.parse(td.decode(await unseal(await aes(k),f.w,"face")));await opened(ub(j.r),j.a)}catch(e){if(!auto&&$("vFc"))err("Face ID로 열지 못했어요. 다시 누르거나 비밀번호를 입력해 주세요.")}fb=false}
 
 /* ---- 자동 잠금 ---- */
-let lt=Date.now();const LK=()=>+localStorage.getItem("gg-lock")||5,touch=()=>lt=Date.now(),chk=()=>{if(DEK&&Date.now()-lt>LK()*6e4)location.reload()};
+let lt=Date.now();const LK=()=>+localStorage.getItem("gg-lock")||5,touch=()=>lt=Date.now(),chk=()=>{if(!TEST&&DEK&&Date.now()-lt>LK()*6e4)location.reload()};
 ["pointerdown","keydown","input"].forEach(x=>addEventListener(x,()=>{chk();touch()},true));setInterval(()=>{chk();if(URL_&&DEK&&!document.hidden&&Date.now()-synced>6e4)sync()},15000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){chk();sync()}});addEventListener("online",()=>sync());
 
@@ -549,7 +551,7 @@ function modal(t,h,b,ok,fn){$("vDt").textContent=t;$("vDh").textContent=h;$("vDb
 $("vDx").onclick=()=>$("vD").close();$("vDf").onsubmit=async e=>{e.preventDefault();$("vDs").disabled=true;$("vDe").textContent="";try{await mf();$("vD").close()}catch(x){$("vDe").textContent=typeof x==="string"?x:msg(x)}$("vDs").disabled=false};
 const wipe=async()=>{await kvClear();localStorage.removeItem("gg-fail");location.reload()};
 const box=document.createElement("div");box.innerHTML=`<p class="sl">저장과 보안</p><div class="card set" id="set3"><button data-v="sheet"><span>구글 시트<br><span class="sub" id="v1"></span></span><span class="sub">›</span></button><button data-v="face"><span>Face ID로 열기</span><span class="sub" id="v2"></span></button><button data-v="time"><span>자동 잠금</span><span class="sub" id="v3"></span></button><button data-v="pw"><span>비밀번호 바꾸기</span><span class="sub">›</span></button><button data-v="lock"><span>지금 잠그기</span><span class="sub">›</span></button><button data-v="wipe"><span class="out">이 기기에서 기록 지우기</span><span class="sub">›</span></button></div>`;
-$("set2").after(box);let faceSt=false;
+$("set2").after(box);if(TEST){box.firstChild.textContent="저장";box.querySelectorAll("[data-v=face],[data-v=time],[data-v=pw],[data-v=lock]").forEach(x=>x.hidden=true)}let faceSt=false;
 function side(){const n=Object.values(OPS).reduce((s,o)=>s+o.length,0),t=new Date(synced);$("v1").textContent=!URL_?"연결 안 됨 · 이 기기에만 저장 중":serr?"연결 오류 · 보낼 변경 "+n+"건":synced?`연결됨 · ${t.getHours()}시 ${String(t.getMinutes()).padStart(2,"0")}분에 확인`:"확인하는 중";$("v2").textContent=(faceSt?"켜짐":"꺼짐")+" ›";$("v3").textContent=LK()+"분 ›"}
 $("set3").onclick=async e=>{const v=e.target.closest("button")?.dataset.v;if(!v)return;
   if(v==="lock"){sessionStorage.setItem("gg-hold","1");return location.reload()}
@@ -562,7 +564,7 @@ $("set3").onclick=async e=>{const v=e.target.closest("button")?.dataset.v;if(!v)
     const salt=b64(rnd(16)),k=await derive(p,salt,ITER),wrap=await seal(await aes(k.kek),RAW,"dek");if(URL_)await call({a:"chpw",auth:AUTH,next:k.auth,salt,iter:ITER,wrap});
     META={salt,iter:ITER,wrap};AUTH=k.auth;await kvPut({meta:META,face:null});faceSt=false;side()});
   if(v==="wipe"){const n=Object.keys(OPS).length;return modal("이 기기에서 기록 지우기",URL_?"구글 시트의 기록은 그대로 있고, 이 기기의 기록과 연결만 지워져요."+(n?" 아직 시트에 보내지 못한 변경은 사라져요.":""):"이 기기에만 있는 기록이라 지우면 되돌릴 수 없어요. 먼저 전체 백업을 받아 주세요.","","지우기",wipe)}
-  if(URL_)return modal("구글 시트","연결된 주소예요. 다른 기기에서도 이 주소와 비밀번호로 열 수 있어요. 다른 사람에게 보여주지 마세요.",`<input class="inp" readonly aria-label="연결 주소" value="${esc(URL_)}">`,"지금 동기화",async()=>{await sync();if(serr)throw{code:serr}});
+  if(URL_)return modal("구글 시트",TEST?"연결된 주소예요. 다른 사람에게 보여주지 마세요.":"연결된 주소예요. 다른 기기에서도 이 주소와 비밀번호로 열 수 있어요. 다른 사람에게 보여주지 마세요.",`<input class="inp" readonly aria-label="연결 주소" value="${esc(URL_)}">`,"지금 동기화",async()=>{await sync();if(serr)throw{code:serr}});
   modal("구글 시트 연결","이 기기의 기록을 암호화해서 시트로 옮기고, 앞으로도 시트에 함께 저장해요.",'<input class="inp" id="mU" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" aria-label="웹 앱 주소">',"연결",async()=>{
     const u=val("mU").trim();if(!URLRE.test(u))throw"주소가 맞지 않아요. https://script.google.com/macros/s/ 로 시작하고 /exec 로 끝나야 해요.";const h=await call({a:"hello"},u);if(h.init)throw"이미 기록이 있는 시트예요. 빈 시트에 새로 배포하거나, 이 기기 기록을 백업하고 지운 뒤 다시 연결해 주세요.";
     await call({a:"init",...META,auth:AUTH},u);OPS=Object.fromEntries(Object.entries(BASE).map(([p,v])=>[p,[{t:"set",v}]]));BASE={};URL_=u;await kvPut({url:u,since:0,...await ops1()});SINCE=0;await sync();if(serr)throw"연결은 됐지만 기록을 다 보내지 못했어요. 인터넷이 연결되면 자동으로 이어서 보내요."})};
@@ -608,7 +610,10 @@ const receipt={limits:async()=>({images:{maxCount:5}}),hint:h=>H=h,before:(h,fil
 window.claude={use:async n=>n==="db"?(await opend,db):n==="downloads"?downloads:n==="sample"?receipt:null};
 
 /* ---- 시작: 같은 기기에서 두 탭이 동시에 쓰지 않게 함 ---- */
-const start=async()=>{idb=await openDb();const a=await kvAll();if(!a.meta)return welcome();META=a.meta;URL_=a.url||"";faceSt=!!a.face;unlock(a)};
+const start=async()=>{idb=await openDb();const a=await kvAll();
+  if(TEST&&!a.meta){const raw=rnd(32);META={salt:b64(rnd(16)),iter:ITER,wrap:"none"};await kvPut({meta:META,url:""});return opened(raw,b64(rnd(32)))}
+  if(TEST&&a.raw){META=a.meta;URL_=a.url||"";return opened(ub(a.raw),a.auth)}
+  if(!a.meta)return welcome();META=a.meta;URL_=a.url||"";faceSt=!!a.face;unlock(a)};
 const run=()=>start().catch(()=>scr('<h1>가계부</h1><p class="sub">이 브라우저에서 저장 공간을 열 수 없어요. 개인정보 보호 브라우징을 끄고 다시 열어주세요.</p>',null));
 if(!crypto?.subtle||!self.indexedDB)scr('<h1>가계부</h1><p class="sub">GitHub 주소(https)로 열어야 쓸 수 있어요.</p>',null);
 else if(navigator.locks){const t=setTimeout(()=>scr('<h1>가계부</h1><p class="sub">다른 탭에서 가계부가 열려 있어요. 그 탭을 닫으면 여기서 열려요.</p>',null),1200);navigator.locks.request("gagyebu",()=>{clearTimeout(t);run();return new Promise(()=>{})})}else run();
